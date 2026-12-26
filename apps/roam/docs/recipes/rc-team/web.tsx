@@ -1,7 +1,8 @@
 // The team plugin on the page: the team workspace kind's look and board, the hub app (which hubs open with) with its
 // piece, a badge view of persons, an overview on every workspace, a sessions view on Pi and a documents view on teams, the
-// teams' home app and its tile on Home, a chip in coding sessions' headers and its parts of the coding app's rail (`coding.tsx`), the message of the
-// day with its Settings part (`motd-settings.tsx`); its texts.
+// teams' home app and its tile on Home, a chip in coding sessions' headers and its parts of the coding app's rail
+// (`coding.tsx`), an item on pane tabs' menus (`tab-actions.ts`) and one opening a dialog (`move-document.tsx`), the
+// message of the day with its Settings part (`motd-settings.tsx`); its texts.
 import { defineFacet, Pi, Translations } from "@earendil-works/pi-roam/v1";
 import {
 	appView,
@@ -14,6 +15,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailActions, CodingRailRows, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { homePart } from "@earendil-works/pi-roam/v1/web/home";
+import { PaneTabMenuActions } from "@earendil-works/pi-roam/v1/web/layout";
 import { SessionParts } from "@earendil-works/pi-roam/v1/web/transcript";
 import { Badge } from "./badge.tsx";
 import { OPEN_BOARD, TEAM_ROWS, TEAMS_SECTION } from "./coding.tsx";
@@ -36,10 +38,12 @@ import { hubRoute } from "./hub-route.ts";
 import { messages } from "./messages.ts";
 import { MOTD_READ, MotdSettings } from "./motd-settings.tsx";
 import { opensOnBoard } from "./move-board.ts";
+import { moveDocument } from "./move-document.tsx";
 import { CHILDREN, Overview, TeamsHome } from "./overview.tsx";
 import { teamPlugin } from "./plugin.ts";
 import { SessionChip } from "./session-chip.tsx";
 import { Sessions } from "./sessions.tsx";
+import { DOCUMENT_SETTINGS } from "./tab-actions.ts";
 import { TeamBoard } from "./team-board.tsx";
 
 export default defineFacet((_host, self) => {
@@ -76,6 +80,7 @@ export default defineFacet((_host, self) => {
 	self.contribute(CodingRailSections, [TEAMS_SECTION]);
 	self.contribute(CodingRailRows, [TEAM_ROWS]);
 	self.contribute(CodingRailActions, [OPEN_BOARD]);
+	self.contribute(PaneTabMenuActions, [DOCUMENT_SETTINGS, moveDocument(self)]);
 	moveOption(self, opensOnBoard);
 	thingPage(self, MotdKind, {
 		title: messages.message("motd"),

@@ -1570,6 +1570,135 @@ export const OPEN_BOARD: RailAction = {
 
 See: target [§20](target-api.md#20-writing-an-app-the-coding-app) ("The rail").
 
+### I want a menu item on a pane's tab
+
+Contribute your item to `PaneTabMenuActions` (`/v1/web/layout`): a menu item on the tabs of every pane grid, among them
+a session's area in the coding app. It shows on every tab unless you limit it with `appliesTo`.
+
+- On a desktop it is in the menu a right click on a tab opens (for that tab, also one not shown) and under the group's ⋯
+  (for the tab shown). On a phone it is in the ⋯ sheet (for the pane shown).
+- It follows the built-in close items. Among plugins' items, lower `order` comes first, ties in plugin order; an `id`
+  contributed twice is reported and the first kept.
+- `tab` is `{ pane, title, subject }`. `subject` says what a thing's pane shows: `{ kind: "thing", workspace, thing,
+  thingKind, livesIn, shownIn }`. It is `undefined` for other panes (the chat, a side view such as Files) and until
+  the thing's place is known. Never read a thing out of `pane` or `title`.
+  - `{ workspace, thing }` is where the thing is seen from: hold it there, or move to it with `links.open(subject)`.
+  - `livesIn === shownIn` for a thing of the screen itself (a session's own document). `livesIn` is another workspace
+    for one coming down from above.
+
+```tsx
+// rc-team/tab-actions.ts
+export const DOCUMENT_SETTINGS: PaneTabMenuAction = {
+	id: teamPlugin.id("document-settings"),
+	title: messages.message("documentSettings"),
+	order: 70,
+	appliesTo: ({ subject }) => subject?.thingKind === DocumentKind.name && subject.livesIn === subject.shownIn,
+	run: async ({ subject }, _ctx, links) => {
+		// `appliesTo` offered it only with one.
+		if (subject !== undefined) links.open(subject, { kind: "settings" });
+	},
+};
+// rc-team/web.tsx: one facet contributes to a registry once, so all its items go in one array
+	self.contribute(PaneTabMenuActions, [DOCUMENT_SETTINGS, moveDocument(self)]);
+```
+
+- `run` gets the tab as it was when picked, a context and `links`. While it is out the menu's plugin items are disabled
+  (the close items aren't); done, the menu closes, on a phone with every sheet the item opened above its own; a refusal
+  it throws shows in the menu, which stays open. A menu the person closed meanwhile shows nothing of it, and a menu
+  opened again offers the item again: the server has to take a second call.
+- The items are of one tab showing one thing. Once the menu closed, or the pane's `subject` names another thing or
+  none (access lost, the thing's place loading), they start anew: `links.open` does nothing and your call's refusal
+  shows nowhere. Its success still closes that opening of the menu once the tab shows the thing again (a move loads its
+  place anew), unless another call was picked or another thing shown meanwhile. A move of your own (`navigate`) has no
+  such guard: don't make one after an `await`.
+- `run` is no component and gets no host, so it has no hold and can ask nothing by itself. A server call or a question
+  belongs in a component ("I want to open a dialog from a tab's action", below).
+- Keep `appliesTo` pure and cheap: read `tab` alone, hold and call nothing. It is asked while a menu is drawn, and on
+  every draw of a lone tab that can't close, to decide whether that tab has a ⋯ (it has none unless an item applies).
+  Rights are the server's to check in your call.
+- On a phone, a session's area with only Chat and nothing to add shows no strip, so no ⋯ for Chat.
+- The items are drawn by the built-in tab and ⋯ menu. A plugin replacing `PaneTab`, `PaneTabBar` or the coding app's
+  `SessionStripView` gets them only where it draws the built-in `PaneTab` (the right click) or `PaneTabMenu` (the ⋯).
+  A plugin replacing `PaneTabMenu` draws its ⋯ without them.
+
+See: target [§21](target-api.md#21-views-apps-and-routes) ("The pane grid").
+
+### I want to open a dialog from a tab's action
+
+To ask before acting, or to pick where something goes, draw the dialog in a component of your own, a page hold
+(`pageHold`), and keep `run` pending until its sheet ends. The base's `MoveDialog` picks a destination, moves and says
+a refusal; `ConfirmSheet` asks a question.
+
+- Don't open a sheet and return: done, the menu closes, and on a phone the menu is a sheet your dialog stands on, so
+  the dialog goes with it.
+- The component holds what the act needs and makes the call: `run` can't.
+- `onClose` (done, Cancel, Back) ends `run`'s wait; the menu closes then, where it is still open on that thing. Move
+  from the component with `useLinks()`, not with `run`'s `links`: the menu may be gone by then.
+- Keep what was asked in your facet's own scope, never in a module variable.
+
+```tsx
+// rc-team/move-document.tsx
+/** A move asked for: the document, its tab's title, and what ends the action's wait once the dialog's sheet ended. */
+type Asked = { readonly subject: PaneSubject; readonly title: string; readonly answered: () => void };
+
+/**
+ * "Move document…" for the tabs' menus, its dialog's page hold added here: the facet contributes it with its other tab
+ * actions (one array to a registry).
+ */
+export function moveDocument(self: FacetSelf): PaneTabMenuAction {
+	// This facet's own, one dialog at a time: never module state, which would outlive a plugin reload.
+	let current: Asked | undefined;
+	const listeners = new Set<() => void>();
+	const set = (next: Asked | undefined) => {
+		current = next;
+		for (const changed of listeners) changed();
+	};
+	const subscribe = (changed: () => void) => {
+		listeners.add(changed);
+		return () => listeners.delete(changed);
+	};
+	const read = () => current;
+
+	function Dialog() {
+		const open = useSyncExternalStore(subscribe, read);
+		if (open === undefined) return null;
+		const ended = () => {
+			set(undefined);
+			open.answered();
+		};
+		return (
+			<MoveDialog
+				from={open.subject.livesIn}
+				key={open.subject.thing}
+				kind={open.subject.thingKind}
+				moving="thing"
+				name={open.title}
+				onClose={ended}
+				thing={open.subject.thing}
+			/>
+		);
+	}
+
+	pageHold(self, Dialog);
+	return {
+		id: teamPlugin.id("move-document"),
+		title: messages.message("moveDocument"),
+		order: 80,
+		appliesTo: ({ subject }) => subject?.thingKind === DocumentKind.name && subject.livesIn === subject.shownIn,
+		run: ({ subject, title }) =>
+			new Promise<void>((answered) => {
+				// `appliesTo` offered it only with one. A dialog still open ends for whoever asked for it.
+				if (subject === undefined) return answered();
+				current?.answered();
+				set({ subject, title, answered });
+			}),
+	};
+}
+```
+
+See: target [§18](target-api.md#18-reusing-built-ins) (`MoveDialog`, `ConfirmSheet`),
+[§21](target-api.md#21-views-apps-and-routes) ("The pane grid").
+
 ### I want my own group in the coding rail
 
 Contribute your group to `CodingRailSections` (`/v1/web/coding`) at `slot: "body"`, named by its `part` and drawn by its

@@ -14,6 +14,8 @@ gives people its tabs, its drags and its keyboard commands.
   and the title row read), keeping the drags, drops and focus.
 - **The pane commands**: focus, move, split, close and zoom a pane, switch tabs, and Select all, in the command menu
   and on keys.
+- **Plugins' items on tabs' menus** (`PaneTabMenuActions`, `/v1/web/layout`): an action on a tab, told what the pane
+  shows where its app says so.
 
 ## For people
 
@@ -21,7 +23,8 @@ On a desktop (a viewport of 48rem or more):
 
 - A group shows its panes as tabs. Drag a tab to reorder it, to another group, or to a group's edge to split it off;
   drag a divider to resize. The ⋯ at the band's end ("Tab actions") lists the group's tabs in order, marks the
-  current one and offers Close, Close others, Close to the right and Close all when applicable.
+  current one and offers Close, Close others, Close to the right and Close all when applicable, then what plugins add
+  for that tab.
 - Close a tab with its ×, a middle click or the close menu (only a pane that may close).
 - A pending tab (a preview, its title in italics) is replaced by the next preview opened in its group until you keep
   it with a double-click on its tab.
@@ -29,7 +32,8 @@ On a desktop (a viewport of 48rem or more):
 - Choosing a tab is a step Back returns from; a press inside another pane moves the focus there in place.
 
 On a phone: one pane at a time under its chips; tap a chip or swipe to the neighbour (a double tap keeps a pending
-pane). The same ⋯ opens a sheet of all open panes and the shown pane's close actions.
+pane). The same ⋯ opens a sheet of all open panes, the shown pane's close actions and what plugins add for it; the
+sheet scrolls where they don't fit.
 
 The commands act on the focused pane, the keys two steps behind `mod+;` (Cmd on a Mac, Ctrl elsewhere):
 

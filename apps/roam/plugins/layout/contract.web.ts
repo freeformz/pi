@@ -9,8 +9,11 @@
 // Dragging and resizing are the component's; which panes close, and what the history does then, is the host's
 // (`onClose`). A group's band of tabs and each tab in it are tokens of their own (`PaneTabBar`, `PaneTab`), drawn over a
 // model the layout gives (`PaneTabBarProps`), so a plugin redraws the tabs of every pane layout and keeps its drags,
-// drops and title-row placement.
+// drops and title-row placement. A tab's menus (its right click, the band's ⋯, a phone's sheet) also offer what plugins
+// add to `PaneTabMenuActions`, over what the host says each pane shows (`Pane.subject`).
 
+import type { Context, KindName, MessageData, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { Links, Target } from "@earendil-works/pi-roam/v1/web";
 import type { ComponentType, ReactNode, PointerEvent as ReactPointerEvent, RefCallback } from "react";
 import type { PaneDrop } from "./pane-drag.ts";
 import { layoutPlugin } from "./plugin.ts";
@@ -50,6 +53,19 @@ export {
 } from "./tree.ts";
 
 /**
+ * What a pane shows, where it shows a thing and its host says so (`Pane.subject`), for the actions on its tab's menus:
+ * the thing's `Target` (its `workspace` the one it is seen from, so `links.open(subject)` opens it) and `thingKind`;
+ * `livesIn`, the workspace it lives in (another than `workspace` for one coming down from above to a reader not let in
+ * there); and `shownIn`, the workspace whose screen holds the layout. So a thing of that screen itself has
+ * `livesIn === shownIn` (in the coding app, a session's own document).
+ */
+export type PaneSubject = Extract<Target, { readonly kind: "thing" }> & {
+	readonly thingKind: KindName;
+	readonly livesIn: WorkspaceId;
+	readonly shownIn: WorkspaceId;
+};
+
+/**
  * A pane: its id (as the tree names it), its tab's title and icon (`icon`, before the title on its tab and on the
  * drag's ghost; none: the title alone), whether the person may close it, a header row of its own under its tab (a
  * view's controls; on a phone, under the chips), whether it is new to the person (`unseen`: a dot on its tab or chip
@@ -67,6 +83,8 @@ export type Pane = {
 	readonly unseen?: boolean;
 	readonly header?: ReactNode;
 	readonly content: ReactNode;
+	/** What it shows, where that is a thing (`PaneSubject`); left out: nothing an action could name. */
+	readonly subject?: PaneSubject | undefined;
 	/**
 	 * `true`: its content is mounted, hidden, while another pane of its group (on a phone, another pane) shows, for as
 	 * long as it is open, so state that lives only in the page survives (an HTML page's frame keeps its document); it
@@ -143,9 +161,9 @@ export const PaneLayout = layoutPlugin.component<PaneLayoutProps>("panes");
 
 /**
  * One tab of a group's band as the layout gives it: its pane (`pane`, `title`, `icon`, `unseen`, `closable` as the
- * host's `Pane` says), whether it is its group's pending tab (`pending`: its title in italics until kept) and the tab in
- * use (`active`: the one its group shows), and `mark`, spread on the tab's root element: a tab dragged over the band
- * finds its place among the tabs by it.
+ * host's `Pane` says, `subject` too), whether it is its group's pending tab (`pending`: its title in italics until
+ * kept) and the tab in use (`active`: the one its group shows), and `mark`, spread on the tab's root element: a tab
+ * dragged over the band finds its place among the tabs by it.
  */
 export type PaneTabModel = {
 	readonly pane: PaneId;
@@ -155,6 +173,7 @@ export type PaneTabModel = {
 	readonly closable: boolean;
 	readonly pending: boolean;
 	readonly active: boolean;
+	readonly subject?: PaneSubject | undefined;
 	readonly mark: { readonly "data-pane-tab": PaneId };
 };
 
@@ -215,7 +234,7 @@ export const PaneTab = layoutPlugin.component<PaneTabProps>("tab");
 
 /** The tabs in strip order, the one shown, and the same actions as a press on a tab or its close button. */
 export type PaneTabMenuProps = {
-	readonly tabs: readonly (Pick<Pane, "pane" | "title" | "closable" | "unseen"> & {
+	readonly tabs: readonly (Pick<Pane, "pane" | "title" | "closable" | "unseen" | "subject"> & {
 		readonly icon?: ComponentType | undefined;
 	})[];
 	readonly shown: PaneId;
@@ -223,5 +242,50 @@ export type PaneTabMenuProps = {
 	readonly onClose: (panes: readonly PaneId[]) => void;
 };
 
-/** The ⋯ for a group's tabs or a phone's whole strip. Lists the open tabs and offers the shown tab's close actions. */
+/**
+ * The ⋯ for a group's tabs or a phone's whole strip. Lists the open tabs, offers the shown tab's close actions and the
+ * `PaneTabMenuActions` that apply to it. Nothing for a single tab that can't close and has no such action.
+ */
 export const PaneTabMenu = layoutPlugin.component<PaneTabMenuProps>("tab-menu");
+
+/** The tab an action is offered on: its pane, its title and what its host says it shows. */
+export type PaneTabTarget = {
+	readonly pane: PaneId;
+	readonly title: string;
+	readonly subject: PaneSubject | undefined;
+};
+
+/**
+ * A plugin's item on a tab's menus: on every tab, or where `appliesTo` holds (asked while a menu is drawn: it reads the
+ * tab alone and calls nothing).
+ */
+export type PaneTabMenuAction = {
+	/** Its name: `<plugin>.<name>`. */
+	readonly id: string;
+	readonly title: MessageData;
+	/** Its place among the plugins' items (after the built-in close items), ties in plugin order. */
+	readonly order: number;
+	/** Its icon in the menu; left out: none. */
+	readonly icon?: ComponentType;
+	/** Left out: every tab. */
+	readonly appliesTo?: (tab: PaneTabTarget) => boolean;
+	/**
+	 * Runs the item on `tab`: a call, or a move through `links`. While it is out the menu's plugin items are disabled
+	 * (the close items aren't); done, the menu closes, on a phone with every sheet the item opened above it; a refusal
+	 * it throws shows in the menu, which stays open. The items are of one tab showing one thing: once the menu is
+	 * closed, or the pane's `subject` names another thing or none (access lost, its place loading), they start anew,
+	 * `links.open` does nothing and a refusal shows nowhere. A success still closes that opening of the menu once the
+	 * tab shows the thing again, unless another call was picked or another thing shown meanwhile. `run` is no component
+	 * and gets no host: a question or a server call of its own belongs in a component, `run` pending until that ends.
+	 */
+	readonly run: (tab: PaneTabTarget, ctx: Context, links: Pick<Links, "open">) => Promise<void>;
+};
+
+/**
+ * Every plugin's items on pane tabs' menus, by `order`, ties in plugin order; an id contributed twice is reported, the
+ * first kept.
+ */
+export const PaneTabMenuActions = layoutPlugin.registry<readonly PaneTabMenuAction[], readonly PaneTabMenuAction[]>(
+	"tab-menu-actions",
+	{ version: 1 },
+);

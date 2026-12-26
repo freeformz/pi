@@ -1,33 +1,44 @@
 // The tabs' ⋯, shared by a desktop group, the phone chips and a session's phone strip. List tabs in strip
-// order, including the ones in sight. The close actions are the same ones as a right-click on the shown tab.
+// order, including the ones in sight. The close actions are the same ones as a right-click on the shown tab, and so are
+// the plugins' actions (`PaneTabMenuActions`), apart below them.
 
 import { IconButton } from "@earendil-works/elanor-react";
+import type { ThingId } from "@earendil-works/pi-roam/v1";
 import {
 	ActionRow,
 	ChoiceRow,
 	DescriptionIcon,
+	ErrorLine,
 	Menu,
 	MoreHorizIcon,
+	type Popup,
 	RowList,
 	RowSheet,
 	useMessages,
+	useMessageText,
 	useNarrowViewport,
 	usePopup,
 	ViewAgendaIcon,
 } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
+import { type ReactNode, useEffect, useReducer, useRef, useState } from "react";
 import type { PaneTabMenuProps } from "./contract.web.ts";
 import { messages } from "./messages.ts";
+import { actionsFor, type BeginAction, targetOf, useOpenedTabActions, useTabActions } from "./tab-actions.ts";
 import styles from "./tab-bar.module.css";
 import type { PaneId } from "./tree.ts";
 
 type MenuTab = PaneTabMenuProps["tabs"][number];
 
-/** Nothing to choose or close for a single permanent tab. */
+/** Nothing to choose or close for a single permanent tab: its ⋯ shows only for a plugin's action on it. */
 export function PaneTabMenuImpl(props: PaneTabMenuProps) {
 	const narrow = useNarrowViewport();
+	const actions = useTabActions();
 	const { tabs } = props;
-	if (tabs.length === 0 || (tabs.length === 1 && !tabs[0]!.closable)) return null;
+	if (
+		tabs.length === 0 ||
+		(tabs.length === 1 && !tabs[0]!.closable && actionsFor(actions, targetOf(tabs[0]!)).length === 0)
+	)
+		return null;
 	return narrow ? <TabSheet {...props} /> : <TabMenu {...props} />;
 }
 
@@ -58,7 +69,7 @@ function TabMenu(props: PaneTabMenuProps) {
 			<Menu.Portal>
 				<Menu.Positioner align="end" sideOffset={4}>
 					<Menu.Popup className={styles.tabMenu} data-pane-menu={props.shown}>
-						<TabChoices {...props} />
+						<TabChoices {...props} popup={popup} />
 					</Menu.Popup>
 				</Menu.Positioner>
 			</Menu.Portal>
@@ -67,9 +78,12 @@ function TabMenu(props: PaneTabMenuProps) {
 }
 
 /** Build the full list only while the popup is mounted. */
-function TabChoices({ tabs, shown, onShow, onClose }: PaneTabMenuProps) {
+function TabChoices({ tabs, shown, onShow, onClose, popup }: PaneTabMenuProps & { readonly popup: Popup }) {
 	const { t } = useMessages(messages);
 	const items = actionsForShown(tabs, shown);
+	const current = tabs.find((tab) => tab.pane === shown);
+	// A separator stands between the groups that show: the tabs, the close items, the plugins' actions.
+	const divided = tabs.length > 1 || items.length > 0;
 	return (
 		<>
 			{tabs.length > 1 &&
@@ -96,8 +110,139 @@ function TabChoices({ tabs, shown, onShow, onClose }: PaneTabMenuProps) {
 					{t(item.label)}
 				</Menu.Item>
 			))}
+			{popup.open && current && (
+				<TabOpening close={() => popup.onOpenChange(false)} key={shown} thing={current.subject?.thing}>
+					{(begin) => (
+						// By the thing the tab shows: another, or none any more, starts clean.
+						<PluginItems
+							begin={begin}
+							divided={divided}
+							key={current.subject?.thing}
+							parts={Menu}
+							tab={current}
+						/>
+					)}
+				</TabOpening>
+			)}
 		</>
 	);
+}
+
+/**
+ * One menu opening on one tab, keyed by the tab's pane and mounted only while the menu is open: it outlives the items
+ * its `children` key by the tab's `thing`. It closes the menu (`close`) for the latest call that succeeded, once the
+ * tab shows the thing that call was picked on: at once, or again after it was not told for a moment (a move loads its
+ * place anew). Another thing shown meanwhile, or a newer call, and that success closes nothing.
+ */
+export function TabOpening({
+	thing,
+	close,
+	children,
+}: {
+	readonly thing: ThingId | undefined;
+	readonly close: () => void;
+	readonly children: (begin: BeginAction) => ReactNode;
+}) {
+	const latest = useRef<{ readonly thing: ThingId | undefined; done: boolean }>(undefined);
+	const [, succeeded] = useReducer((count: number) => count + 1, 0);
+	// After every render: the tab may show another thing, or the latest call's again, or that call be done.
+	useEffect(() => {
+		const call = latest.current;
+		if (call === undefined) return;
+		if (thing !== undefined && thing !== call.thing) latest.current = undefined;
+		else if (call.done && thing === call.thing) {
+			latest.current = undefined;
+			close();
+		}
+	});
+	return children(() => {
+		const call = { thing, done: false };
+		latest.current = call;
+		return () => {
+			call.done = true;
+			succeeded();
+		};
+	});
+}
+
+/**
+ * The plugins' items of an open desktop popup for `tab`, the ⋯'s or a tab's context menu (`parts`: whose), a separator
+ * before them where `divided`; nothing where none applies.
+ */
+export function PluginItems({
+	parts,
+	tab,
+	divided,
+	begin,
+}: {
+	readonly parts: Pick<typeof Menu, "Item" | "Separator">;
+	readonly tab: MenuTab;
+	readonly divided: boolean;
+	readonly begin: BeginAction;
+}) {
+	const text = useMessageText();
+	const { items, pending, error, run } = useOpenedTabActions(tab, begin);
+	if (items.length === 0) return null;
+	return (
+		<>
+			{divided && <parts.Separator className={styles.separator} />}
+			<Refusal error={error} />
+			{items.map((action) => (
+				<parts.Item
+					closeOnClick={false}
+					data-pane-action={action.id}
+					disabled={pending}
+					icon={action.icon === undefined ? undefined : <action.icon />}
+					key={action.id}
+					onClick={() => run(action)}
+				>
+					{text(action.title)}
+				</parts.Item>
+			))}
+		</>
+	);
+}
+
+/** The plugins' rows of the open sheet for the shown `tab`. */
+function PluginRows({ tab, begin }: { readonly tab: MenuTab; readonly begin: BeginAction }) {
+	const text = useMessageText();
+	const { items, pending, error, run } = useOpenedTabActions(tab, begin);
+	if (items.length === 0) return null;
+	return (
+		<>
+			<Refusal error={error} />
+			<RowList>
+				{items.map((action) => (
+					<ActionRow
+						data={{ "data-pane-action": action.id }}
+						disabled={pending}
+						Icon={action.icon}
+						key={action.id}
+						label={text(action.title)}
+						onChoose={() => run(action)}
+						plain
+					/>
+				))}
+			</RowList>
+		</>
+	);
+}
+
+/** A refused action's words above the plugins' actions, brought into sight: a long menu may be scrolled past them. */
+function Refusal({ error }: { readonly error: string | undefined }) {
+	if (error === undefined) return null;
+	return (
+		<div ref={reveal}>
+			<ErrorLine text={error} />
+		</div>
+	);
+}
+
+/**
+ * Scrolls what holds `element` as little as shows it. One function, so it runs as the element comes, not each render.
+ */
+function reveal(element: HTMLDivElement | null) {
+	element?.scrollIntoView({ block: "nearest" });
 }
 
 /** Close the sheet before asking the host to move the history, as in the phone's Add sheet. */
@@ -105,6 +250,7 @@ function TabSheet({ tabs, shown, onShow, onClose }: PaneTabMenuProps) {
 	const { t } = useMessages(messages);
 	const [open, setOpen] = useState(false);
 	const items = open ? actionsForShown(tabs, shown) : [];
+	const current = tabs.find((tab) => tab.pane === shown);
 	return (
 		<>
 			<IconButton
@@ -161,6 +307,11 @@ function TabSheet({ tabs, shown, onShow, onClose }: PaneTabMenuProps) {
 										/>
 									))}
 								</RowList>
+							)}
+							{current && (
+								<TabOpening close={close} key={shown} thing={current.subject?.thing}>
+									{(begin) => <PluginRows begin={begin} key={current.subject?.thing} tab={current} />}
+								</TabOpening>
 							)}
 						</div>
 					)}

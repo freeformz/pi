@@ -59,6 +59,7 @@ export function PaneBand({
 						closable: pane.closable,
 						pending: tab === group.pending,
 						active: tab === inUse,
+						subject: pane.subject,
 						mark: { "data-pane-tab": tab },
 					},
 				];

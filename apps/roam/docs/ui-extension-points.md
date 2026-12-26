@@ -36,7 +36,7 @@ export default defineFacet((_host, self) => {
 `PiSettings`, `MachineSettingsParts`, `PublicAddressParts`, `ShareParts`, or the helper that contributes to it: `composerPart`,
 `sidePart`, `homePart`, `profileRow`) takes each facet's entries, composed in plugin order:
 `self.contribute(Registry, [entry])`, each entry `{ slot, part, order?, component }` plus its slot's own fields. Registries that describe a kind or an action
-(`CodingRailRows`, `CodingRailActions`, `PreferenceViews`, `toolCard`, `entryRenderer`, `fileViewer`, `mentionType`, …)
+(`CodingRailRows`, `CodingRailActions`, `PaneTabMenuActions`, `PreferenceViews`, `toolCard`, `entryRenderer`, `fileViewer`, `mentionType`, …)
 keep a shape keyed by what they describe, and those keyed by a piece of the address (`ModalRoutes`,
 `PreferenceSections`) keep that key.
 
@@ -86,7 +86,7 @@ Rules: [page.md](page.md), [apps.md](apps.md); target-api §5, §18, §21.
 | `CodingRailSections`, `CodingRailRows`, `CodingRailActions` | a labelled action below New (`"header"`) or a group of rows (`"body"`), the appearance of a kind's rows, and a row menu's item | registry |
 | `CodingScreenTitle { shows, BuiltIn }` | the title in the bar while the rail is out of view: the session or the focus | token |
 | `SessionStripView { tabs }` | a session's tabs on a phone (the strip above the view) | token |
-| `useSessionTabs()` | a session's tabs anywhere in its area (the strip, the transcript's dock, an item rendered there): views, shown, show, close, keep, entries, things, open, make, area | hook |
+| `useSessionTabs()` | a session's tabs anywhere in its area (the strip, the transcript's dock, an item rendered there): views (a thing's with its `subject`), shown, show, close, keep, entries, things, open, make, area | hook |
 | `useDrawerSwipe({ side, within, enabled, open, onOpen })` | a drawer's swipe, the rail's mirrored for a drawer at the screen's end | hook |
 | `RailOpenItem` | the id of ☰, the rail's title bar item on a phone | constant |
 | `StartComposer`, `SessionFrame`, `SessionHere` | the start screen's composer; a whole session for another app's pane; who is in a session | token |
@@ -108,6 +108,7 @@ target-api §20.
 | `PaneLayout` | the pane grid every view places: splits and tab groups, chips on a phone | token |
 | `PaneTabBar` | a group's band of tabs in every grid on a desktop: spread `band` on its root and each tab's `mark` on the tab's | token |
 | `PaneTab { tab, index, tabs, actions }` | one tab of the built-in band | token |
+| `PaneTabMenuActions` | an item on a tab's menus (right click, ⋯, a phone's sheet): `{ id, title, order, icon?, appliesTo?, run }` over `{ pane, title, subject }`; recipe "I want a menu item on a pane's tab" | registry |
 
 ```tsx
 function MyTab({ tab, actions }: PaneTabProps) {

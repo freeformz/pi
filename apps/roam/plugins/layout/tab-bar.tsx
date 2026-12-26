@@ -9,14 +9,14 @@
 // joins the group at the insertion mark. Closing: the ×, a middle click, the tab's context menu, or the band's ⋯
 // (Elanor's menu, the same items for the tab in use, reachable by keyboard and touch): Close, and with more than one
 // tab Close others, Close to the right, Close all. The ⋯ lists the tabs in order above those actions (tab-menu.tsx).
-// Right after the tabs, kept in sight however many there are, what the host shows
-// at the group's end (`PaneLayoutProps.groupEnd`: a "+" adding a view). Closing asks the host (`onClose`), which closes
-// them and moves the history; the menus close when the page traverses (`usePopup`). A tab is at least 60 px wide and
-// grows with its title up to its maximum, then cuts it; tabs that don't fit scroll, the scroller fading at each edge
-// where a tab is cut (`data-cut`). A top band of a layout drawing in the window's top row (`band`'s ref) fills the row
-// over its group where its layout's tabs go up, its tabs and controls of their own height and shape at its bottom, on
-// the row's bottom edge, kept in the row's free span over its group; the window drags from its empty parts, never from
-// a tab (tab-bar.module.css).
+// What plugins add to `PaneTabMenuActions` follows the close items, for the menu's own tab. Right after the tabs, kept
+// in sight however many there are, what the host shows at the group's end (`PaneLayoutProps.groupEnd`: a "+" adding a
+// view). Closing asks the host (`onClose`), which closes them and moves the history; the menus close when the page
+// traverses (`usePopup`). A tab is at least 60 px wide and grows with its title up to its maximum, then cuts it; tabs
+// that don't fit scroll, the scroller fading at each edge where a tab is cut (`data-cut`). A top band of a layout
+// drawing in the window's top row (`band`'s ref) fills the row over its group where its layout's tabs go up, its tabs
+// and controls of their own height and shape at its bottom, on the row's bottom edge, kept in the row's free span over
+// its group; the window drags from its empty parts, never from a tab (tab-bar.module.css).
 
 import { IconButton, Tabs } from "@earendil-works/elanor-react";
 import { CloseIcon, ContextMenu, useMessages, usePopup } from "@earendil-works/pi-roam/v1/web";
@@ -24,7 +24,7 @@ import { type ComponentType, Fragment, useLayoutEffect, useRef } from "react";
 import { PaneTab, type PaneTabBarProps, PaneTabMenu, type PaneTabProps } from "./contract.web.ts";
 import { messages } from "./messages.ts";
 import styles from "./tab-bar.module.css";
-import { closeItems, Unseen, UnseenLabel } from "./tab-menu.tsx";
+import { closeItems, PluginItems, TabOpening, Unseen, UnseenLabel } from "./tab-menu.tsx";
 
 /** The built-in band over its model (see the file's head). */
 export function PaneTabBarImpl({ band, tabs, focused, insertBefore, end, actions }: PaneTabBarProps) {
@@ -139,6 +139,13 @@ export function PaneTabImpl({ tab, index, tabs, actions }: PaneTabProps) {
 								{t(item.label)}
 							</ContextMenu.Item>
 						))}
+						{popup.open && (
+							<TabOpening close={() => popup.onOpenChange(false)} key={pane} thing={tab.subject?.thing}>
+								{(begin) => (
+									<PluginItems begin={begin} divided key={tab.subject?.thing} parts={ContextMenu} tab={tab} />
+								)}
+							</TabOpening>
+						)}
 					</ContextMenu.Popup>
 				</ContextMenu.Positioner>
 			</ContextMenu.Portal>

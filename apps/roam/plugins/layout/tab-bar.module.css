@@ -328,17 +328,39 @@
 	margin-inline: auto var(--semantic-dimension-space-padding-x-small);
 }
 
-/* Keep the header and actions in reach. Fit whole phone rows above the shared divider. */
+/*
+ * Keep the header and actions in reach: the tabs' list, first, is what shrinks and scrolls. Fit whole phone rows above
+ * the shared divider. It keeps up to three of its tabs in sight: where the actions under it, plugins' among them, leave
+ * it less, the whole body scrolls too.
+ */
 .sheetBody {
 	--row-size: calc(var(--semantic-dimension-size-x-large) + var(--semantic-dimension-border-width-small));
 	display: flex;
 	flex-direction: column;
 	max-block-size: round(down, 70dvh, var(--row-size));
-}
-
-.sheetBody > :first-child {
 	overflow-y: auto;
 	overscroll-behavior: contain;
+}
+
+.sheetBody > * {
+	flex: none;
+}
+
+/* Whole rows: each with its separator, and the list's own line above them. */
+.sheetBody > :first-child {
+	--list-line: var(--semantic-dimension-border-width-small);
+	flex-shrink: 1;
+	min-block-size: calc(var(--row-size) + var(--list-line));
+	/* No `contain`: a swipe past the list's end scrolls the body on to the actions below. */
+	overflow-y: auto;
+}
+
+.sheetBody > :first-child:has(> :nth-child(2)) {
+	min-block-size: calc(2 * var(--row-size) + var(--list-line));
+}
+
+.sheetBody > :first-child:has(> :nth-child(3)) {
+	min-block-size: calc(3 * var(--row-size) + var(--list-line));
 }
 
 /* Down, a split may leave less room than the controls alone need. Let the whole band scroll then:

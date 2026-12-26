@@ -902,7 +902,9 @@ useEffect(() => setParentSummary(summary), [summary]); // the parent renders, th
   The + drawer uses the same `RowSheet` as New's ⋯ menu. Side entries and unopened session things share one
   scrolling `RowList` of `ChoiceRow`s.
   The ⋯ opens `PaneTabMenu` in the same `RowSheet`. Its `ChoiceRow` list scrolls independently so the header and
-  `ActionRow` close commands stay in reach. The current choice opens in view.
+  `ActionRow` close commands stay in reach. The current choice opens in view. Plugins' actions for the shown tab
+  (`PaneTabMenuActions`) follow the close commands; with more of them than fit, the list keeps a few tabs in sight and
+  the sheet's body scrolls too.
 - A sheet shown at one width only (a phone drawer) is closed with `sheet.close()` when the viewport crosses, so no
   invisible sheet keeps a history entry (`plugins/coding/app-frame.tsx`).
 - **A modal route draws its own frame by the viewport** ("Modal routes" below): the person's own
@@ -1303,7 +1305,7 @@ composerPart(self, { slot: "controls", part: "acme.voice.dictate", component: Di
 
 A registry that describes a kind or an action rather than a place in a layout is no place registry and keeps a shape
 keyed by what it describes, drawn wherever that shows: `CodingRailRows` (how a kind's rows look), `CodingRailActions`
-(an item of a row's menu), `PreferenceViews` (a preference's row), `ToolCards` (a tool call's card),
+(an item of a row's menu), `PaneTabMenuActions` (an item of a pane tab's menu), `PreferenceViews` (a preference's row), `ToolCards` (a tool call's card),
 `EntryRenderers` (an entry kind's look), `FileViewers` (how a file type shows), `MentionTypes` (what `@` names).
 Nor are registries whose entry's key is a piece of the address: `ModalRoutes` keeps its `id` (`?modal=<id>`) and
 `PreferenceSections` its `name` (`?modal=pi.chrome.me/<name>`, a section of the person's own modal route).

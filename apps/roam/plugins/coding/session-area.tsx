@@ -12,7 +12,9 @@
 // from what the page holds (its `tabName`: a subagent's name) once reported, else its entry's own for its piece (an
 // open file's name), else its entry's, or the thing's name (its path rows' last); its tab's icon an entry's own, none
 // for the transcript or a thing (a pending tab, the tree's, the layout draws in italics and keeps by itself); a view
-// shown to the person counts as seen. A side entry declaring `keepMounted` (Changes, Files, Steps, Terminals), and a
+// shown to the person counts as seen. A thing's pane says what it shows (`Pane.subject`: its target, its kind, where it
+// lives, this session) once its `Locate` answers, for the actions on its tab's menus
+// (`PaneTabMenuActions`). A side entry declaring `keepMounted` (Changes, Files, Steps, Terminals), and a
 // thing whose view keeps mounted (its kind's view declares `keepMounted`), is kept mounted, hidden, while another view
 // shows (`Pane.keepMounted`); a thing's from its first drawing on: its view tells the area once the order picked it.
 
@@ -23,6 +25,7 @@ import {
 	AddThing,
 	ErrorLine,
 	HostedView,
+	locatedThing,
 	NotAvailable,
 	type OnPiece,
 	Settings,
@@ -38,6 +41,7 @@ import {
 	type PaneGroupId,
 	type PaneId,
 	PaneLayout,
+	type PaneSubject,
 	usePaneShown,
 } from "@earendil-works/pi-roam/v1/web/layout";
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -84,6 +88,7 @@ export const SessionArea = memo(function SessionArea({
 	const { grid, focused, act } = moves;
 	const names = useReported<string>();
 	const kept = useReported<boolean>();
+	const subjects = useReported<PaneSubject>();
 	const offered = useMemo(() => addable(menu, moves.openParts), [menu, moves.openParts]);
 	const unopened = useMemo(() => {
 		if (things.kind !== "ready") return things;
@@ -115,6 +120,7 @@ export const SessionArea = memo(function SessionArea({
 						icon: entry?.icon,
 						closable: true,
 						unseen: grid.unseen.includes(pane),
+						subject: subjects.of.get(pane),
 						keepMounted: entry === undefined ? kept.of.get(pane) === true : entry.keepMounted,
 						content: (
 							<ViewContent
@@ -133,7 +139,21 @@ export const SessionArea = memo(function SessionArea({
 				];
 			}),
 		],
-		[views, grid.unseen, names.of, kept.of, kept.set, t, text, transcript, act, conversation, session, moves.narrow],
+		[
+			views,
+			grid.unseen,
+			subjects.of,
+			names.of,
+			kept.of,
+			kept.set,
+			t,
+			text,
+			transcript,
+			act,
+			conversation,
+			session,
+			moves.narrow,
+		],
 	);
 	const kinds = useMemo(() => new Map(views.map(({ pane, view }) => [pane, view.kind])), [views]);
 	const area = useRef<HTMLDivElement>(null);
@@ -162,7 +182,16 @@ export const SessionArea = memo(function SessionArea({
 			<div className={styles.area} data-coding-area={focused} ref={area}>
 				{views.map(({ pane, view, entry }) => {
 					if (view.kind === "thing")
-						return <ThingName key={pane} onName={names.set} pane={pane} session={session} thing={view.thing} />;
+						return (
+							<ThingName
+								key={pane}
+								onName={names.set}
+								onSubject={subjects.set}
+								pane={pane}
+								session={session}
+								thing={view.thing}
+							/>
+						);
 					const reporter = entry?.tabName;
 					return reporter === undefined ? null : (
 						<PartName
@@ -209,8 +238,8 @@ export const SessionArea = memo(function SessionArea({
 const MAKES = ["makes"] as const;
 
 /**
- * What the views' own components report by pane (a thing's name, from its `ThingName`; whether a thing's view keeps
- * mounted, from its `PlacedThing`); `undefined` drops a pane's, as its view goes.
+ * What the views' own components report by pane (a thing's name and what its pane shows, from its `ThingName`; whether
+ * a thing's view keeps mounted, from its `PlacedThing`); `undefined` drops a pane's, as its view goes.
  */
 function useReported<T>() {
 	const [of, setOf] = useState<ReadonlyMap<PaneId, T>>(new Map());
@@ -228,17 +257,22 @@ function useReported<T>() {
 	return { of, set };
 }
 
-/** A thing view's name, reported to `onName`: the thing's own (its path rows' last), "Not available" when denied. */
+/**
+ * A thing view's name, reported to `onName`: the thing's own (its path rows' last), "Not available" when denied. What
+ * its pane shows (`PaneSubject`) goes to `onSubject`, while its row says it: none while loading, denied or failed.
+ */
 function ThingName({
 	pane,
 	session,
 	thing,
 	onName,
+	onSubject,
 }: {
 	readonly pane: PaneId;
 	readonly session: SessionId;
 	readonly thing: ThingId;
 	readonly onName: (pane: PaneId, name: string | undefined) => void;
+	readonly onSubject: (pane: PaneId, subject: PaneSubject | undefined) => void;
 }) {
 	const { t } = useMessages(messages);
 	const place = useThingPlace(session, thing);
@@ -259,6 +293,19 @@ function ThingName({
 							: undefined;
 	useEffect(() => onName(pane, name), [pane, name, onName]);
 	useEffect(() => () => onName(pane, undefined), [pane, onName]);
+	const row = locatedThing(located);
+	const kind = row?.kind;
+	const workspace = place.kind === "ready" ? place.workspace : undefined;
+	const livesIn = row?.from ?? workspace;
+	const subject = useMemo(
+		(): PaneSubject | undefined =>
+			kind === undefined || workspace === undefined || livesIn === undefined
+				? undefined
+				: { kind: "thing", workspace, thing, thingKind: kind, livesIn, shownIn: session },
+		[thing, kind, workspace, livesIn, session],
+	);
+	useEffect(() => onSubject(pane, subject), [pane, subject, onSubject]);
+	useEffect(() => () => onSubject(pane, undefined), [pane, onSubject]);
 	return null;
 }
 

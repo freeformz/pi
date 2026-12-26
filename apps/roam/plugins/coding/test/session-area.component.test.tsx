@@ -5,15 +5,19 @@
 // (`ViewContent`) whose view order fails (its `Locate` hold refused) shows the failure's words, not "Not available"
 // (Astra, ERNDL-1789 milestone 2). The "+" shows a dot while it offers a thing of the session not open, at phone and
 // desktop: gone once the thing has its tab (the side entries alone show none), back once it is closed; New… where the
-// session makes something opens the add sheet at the session, none where it makes nothing. The area in a browser on the real server: `session-area.test.ts` (ERNDL-1768).
+// session makes something opens the add sheet at the session, none where it makes nothing. A plugin's action on a
+// thing's tab (`PaneTabMenuActions`, from a facet of this file) gets what the area says the pane shows: its target,
+// kind, where it lives and the session, by the desktop's right click and the phone strip's ⋯. The area in a browser on
+// the real server: `session-area.test.ts` (ERNDL-1768).
 
 // roam-test: plugins test/plugins/chrome-kinds
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Locate, type SessionId, sessionOf } from "@earendil-works/pi-roam/v1";
+import { defineFacet, Locate, type SessionId, sessionOf } from "@earendil-works/pi-roam/v1";
 import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
 import { DESKTOP, PHONE, type Viewport } from "@earendil-works/pi-roam/v1/testing";
+import { PaneTabMenuActions, type PaneTabTarget } from "@earendil-works/pi-roam/v1/web/layout";
 import { waitFor } from "@testing-library/dom";
 import { at, codingPage } from "../../../test/coding-page.tsx";
 import { CardKind } from "../../../test/plugins/chrome-kinds/contract.ts";
@@ -23,6 +27,7 @@ import codingSide from "../../../test/plugins/coding-side/web.tsx";
 import { absent, gone, here, present, worldPage } from "../../../test/world-page.tsx";
 import { Areas, paneOfView } from "../area-grid.ts";
 import type { AreaActions } from "../area-moves.ts";
+import { messages } from "../messages.ts";
 import { ViewContent } from "../session-area.tsx";
 import { addView, pathTo, press } from "./app-page.ts";
 
@@ -161,6 +166,92 @@ for (const viewport of [PHONE, DESKTOP]) {
 			await present("[data-coding-add-item]");
 			await page.loaded();
 			assert.ok(absent("[data-coding-add-new]"), "no New…");
+		});
+	});
+}
+
+for (const viewport of [PHONE, DESKTOP]) {
+	const form = viewport.phone ? "phone" : "desktop";
+	describe(`a thing's tab actions in a session area (${form})`, () => {
+		it(`get the thing, its kind, where it lives and the session, none for a side view (${form})`, async () => {
+			const got: PaneTabTarget[] = [];
+			const probe = defineFacet((_host, self) => {
+				self.contribute(PaneTabMenuActions, [
+					{
+						id: "roam-test-tab-probe.note",
+						title: messages.message("chat"),
+						order: 70,
+						run: async (tab) => {
+							got.push(tab);
+						},
+					},
+				]);
+			});
+			const { page, p3, deployFix, own, shared } = await codingPage(
+				{
+					viewport,
+					facets: [...SIDE, { name: "chrome-kinds", facet: chromeKinds }, { name: "tab-probe", facet: probe }],
+				},
+				// Two cards of one name, the project's and the session's own: only their subjects tell them apart. The
+				// address opens the project's in the session's area.
+				async ({ pi, p3, deployFix, thing }) => {
+					const shared = await thing(CardKind, "Notes", p3);
+					return {
+						shared,
+						own: await thing(CardKind, "Notes", deployFix),
+						address: pathTo([pi, p3, deployFix], `/-/~thing/${shared}?app=pi.coding.app`),
+					};
+				},
+			);
+			/** Runs the probe on `pane`'s tab: its right click, or on a phone the strip's ⋯ with it shown. */
+			const run = async (pane: string) => {
+				if (viewport.phone) await press(page, "[data-pane-group-menu]");
+				else await page.user.click(await present(`[data-pane-tab='${pane}']`), "right");
+				await press(page, `[data-pane-menu='${pane}'] [data-pane-action='roam-test-tab-probe.note']`);
+				await waitFor(() => assert.ok(absent(`[data-pane-menu='${pane}']`), "its menu closed"));
+			};
+			const closeOf = (pane: string) =>
+				viewport.phone ? `[data-coding-chip-close='${pane}']` : `[data-pane-close='${pane}']`;
+			await present(closeOf(`thing:${shared}`));
+			await page.loaded();
+			await run(`thing:${shared}`);
+			await addView(page, NOTES, "[data-coding-add]");
+			await present("[data-side-entry='notes']");
+			await page.loaded();
+			await run(`side:${NOTES}`);
+			await press(page, "[data-coding-add]");
+			await press(page, `[data-coding-add-thing='${own}']`);
+			const pane = `thing:${own}`;
+			await present(closeOf(pane));
+			await page.loaded();
+			await run(pane);
+			assert.deepEqual(got, [
+				{
+					pane: `thing:${shared}`,
+					title: "Notes",
+					subject: {
+						kind: "thing",
+						workspace: p3,
+						thing: shared,
+						thingKind: CardKind.name,
+						livesIn: p3,
+						shownIn: deployFix,
+					},
+				},
+				{ pane: `side:${NOTES}`, title: got[1]?.title, subject: undefined },
+				{
+					pane,
+					title: "Notes",
+					subject: {
+						kind: "thing",
+						workspace: deployFix,
+						thing: own,
+						thingKind: CardKind.name,
+						livesIn: deployFix,
+						shownIn: deployFix,
+					},
+				},
+			]);
 		});
 	});
 }

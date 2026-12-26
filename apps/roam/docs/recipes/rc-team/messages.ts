@@ -30,6 +30,8 @@ export const messages = teamPlugin.messages({
 		noRename: "You may no longer change what this team opens with.",
 		teams: "Teams",
 		openBoard: "Open its board",
+		documentSettings: "Document settings",
+		moveDocument: "Move document…",
 		onTheWay: "On the way",
 		motd: "Message of the day",
 		noMotd: "No message today.",
