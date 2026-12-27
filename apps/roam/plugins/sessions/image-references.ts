@@ -6,7 +6,9 @@
 // that keep their place (`saidParts` reads by position) and say what they held, so the page's context estimate counts
 // what the model got. A system message goes without its text, saying what it held the same way: the prompt holds the
 // agent's instructions and files read where it works, more than a reader of the transcript sees (Session Info shows it
-// to who has Configure).
+// to who has Configure). The transcript doesn't display `thinkingSignature`. These provider replay fields can exceed
+// the wire limit in a single response, so they are omitted from entries and the streaming answer, not from stored
+// records.
 
 import { invalid, type JsonValue, mapShared } from "@earendil-works/pi-roam/v1";
 import { inputMentions } from "@earendil-works/pi-roam/v1/harness";
@@ -34,17 +36,30 @@ type Queued = {
 /** Durable's `pi.inbox` document, as far as the feed reads it. */
 type Inbox = { readonly items?: readonly Queued[] };
 
-/** A view's mapper: the view with images as references, unchanged entries and documents kept as they were. */
+/** A part of a model's answer. */
+type AnswerPart = Extract<NonNullable<EntryRecord["model"]>[number], { role: "assistant" }>["content"][number];
+
+/** Thinking that holds its provider's signature. */
+type Signed = Extract<AnswerPart, { type: "thinking" }> & { readonly thinkingSignature: string };
+
+/** Durable's `pi.live` document, as far as the feed changes it: the streaming answer. */
+type Live = { readonly generation?: { readonly message?: { readonly content: readonly AnswerPart[] } } };
+
+/** A view's mapper: the view as the feed sends it (`shownEntry`), unchanged entries and documents kept as they were. */
 export type ViewMapper = (view: ConversationView) => JsonValue;
 
 /** A mapper of one conversation's views (see `ViewMapper`), its cache living as long as it does. */
 export function viewMapper(): ViewMapper {
 	const entries = mapShared(shownEntry);
-	// The last entries and queue mapped, and their mappings: a commit that changed neither does no image work.
+	// A part of the streaming answer is mapped once, so a token leaves the parts it didn't change the same objects.
+	const answerParts = mapShared((part: AnswerPart) => unsigned(part) as unknown as JsonValue);
+	// The last entries, queue and live document mapped, and their mappings: one a commit didn't change isn't redone.
 	let lastEntries: readonly EntryRecord[] | undefined;
 	let mappedEntries: JsonValue[] = [];
 	let lastInbox: Inbox | undefined;
 	let mappedInbox: Inbox | undefined;
+	let lastLive: Live | undefined;
+	let mappedLive: unknown;
 	return (view) => {
 		// Each key is kept once its mapping is made: a mapping that threw is made again at the next view, never skipped.
 		if (view.entries !== lastEntries) {
@@ -56,7 +71,19 @@ export function viewMapper(): ViewMapper {
 			mappedInbox = inbox === undefined ? undefined : shownInbox(inbox);
 			lastInbox = inbox;
 		}
-		const docs = mappedInbox === inbox ? view.docs : { ...view.docs, "pi.inbox": mappedInbox };
+		const live = view.docs["pi.live"] as Live | undefined;
+		if (live !== lastLive) {
+			mappedLive = live === undefined ? undefined : shownLive(live, answerParts);
+			lastLive = live;
+		}
+		const docs =
+			mappedInbox === inbox && mappedLive === live
+				? view.docs
+				: {
+						...view.docs,
+						...(mappedInbox === inbox ? {} : { "pi.inbox": mappedInbox }),
+						...(mappedLive === live ? {} : { "pi.live": mappedLive }),
+					};
 		// The view is plain JSON (Durable's own calls carry it in their ops); typed readonly, as Durable keeps it.
 		return { ...view, entries: mappedEntries, docs } as unknown as JsonValue;
 	};
@@ -73,13 +100,22 @@ function shownInbox(inbox: Inbox): Inbox {
 	};
 }
 
+/** `live` with its streaming answer's parts mapped by `parts`: `live` itself when none has a signature. */
+function shownLive(live: Live, parts: (content: readonly AnswerPart[]) => readonly JsonValue[]): unknown {
+	const message = live.generation?.message;
+	if (!message?.content.some(isSigned)) return live;
+	return { ...live, generation: { ...live.generation, message: { ...message, content: parts(message.content) } } };
+}
+
 /**
- * `entry` with its images as references, its mentions' expansions and system messages emptied and no context edits:
- * `entry` itself when it has none of them.
+ * `entry` with its images as references, its mentions' expansions and system messages emptied, its thinking unsigned
+ * and no context edits: `entry` itself when it has none of them.
  */
 export function shownEntry(entry: EntryRecord): JsonValue {
 	const emptied = expansions(entry);
-	const model = withoutPrompts(emptied === 0 ? entry.model : withoutExpansions(entry.model, emptied));
+	const model = withoutSignatures(
+		withoutPrompts(emptied === 0 ? entry.model : withoutExpansions(entry.model, emptied)),
+	);
 	const images = model?.some((message) => hasImage(message.content as Content)) === true;
 	if (!images && model === entry.model && entry.edits === undefined) return entry as unknown as JsonValue;
 	const { edits: _edits, ...kept } = entry;
@@ -139,6 +175,28 @@ function withoutPrompts(model: EntryRecord["model"]): EntryRecord["model"] {
 		const { content: _content, sections: _sections, ...kept } = message;
 		return { ...kept, content: "", emptied: { type: "text", chars: getSystemMessageText(message).length } };
 	});
+}
+
+/** `model` with each answer's thinking unsigned: `model` itself when none is signed. */
+function withoutSignatures(model: EntryRecord["model"]): EntryRecord["model"] {
+	if (!model?.some((message) => message.role === "assistant" && message.content.some(isSigned))) return model;
+	return model.map((message) =>
+		message.role === "assistant" && message.content.some(isSigned)
+			? { ...message, content: message.content.map(unsigned) }
+			: message,
+	);
+}
+
+/** Whether `part` is thinking with its provider's signature. */
+function isSigned(part: AnswerPart): part is Signed {
+	return part.type === "thinking" && part.thinkingSignature !== undefined;
+}
+
+/** `part` without a thinking signature: `part` itself when it has none. */
+function unsigned(part: AnswerPart): AnswerPart {
+	if (!isSigned(part)) return part;
+	const { thinkingSignature: _signature, ...kept } = part;
+	return kept;
 }
 
 /** `model` (an input's: its user message first) with the last `blocks` blocks of its message emptied. */

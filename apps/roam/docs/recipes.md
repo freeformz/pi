@@ -2971,6 +2971,9 @@ most 100 entries before what a view holds. Entries are Durable's `EntryRecord`s:
 plugin's own), `model` (the messages they add to the model's context) and `data`; images come as references
 (`image(ref)` gives the bytes). A system message comes without its text (`content` empty, no `sections`),
 `emptied.chars` saying how long it was, its tools as they are: the prompt is for who has Configure, in Session Info.
+Thinking comes without `thinkingSignature`, in `view` (its entries and the streaming answer) and in `entries`: the
+transcript doesn't display these provider replay fields, which can exceed the wire limit in a single response. Only the
+feed omits them; stored records keep them.
 
 ```ts
 // rc-ops/test/ops.test.ts

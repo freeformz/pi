@@ -4,7 +4,9 @@
 // come back from its part, and a part that is no image is refused; an input's mentions' expansions go out emptied in
 // their places (committed and queued), each saying what it held (a text's characters, an image) for the page's context
 // estimate, the said text and a user image keeping theirs; a system message, in an entry of any kind, goes out without
-// its text, saying its characters, its tools as they are.
+// its text, saying its characters, its tools as they are. Thinking goes out without its signature, committed and
+// streaming, everything else in the answer as it is, the stored records untouched; an unsigned answer beside a signed
+// one in an entry, and an unchanged streaming part, stay the same objects.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -250,5 +252,60 @@ describe("mentions' expansions", () => {
 		const items = shown.docs["pi.inbox"].items;
 		assert.deepEqual(items[0]!.content.slice(3), EMPTIED);
 		assert.deepEqual((items[0]!.content[2] as ImageReference).ref, { kind: "queued", item: 9, part: 2 });
+	});
+});
+
+describe("thinking signatures", () => {
+	const words = { type: "text", text: "Done.", textSignature: "text-signature" };
+	const call = { type: "toolCall", id: "c1", name: "read", arguments: {}, thoughtSignature: "call-signature" };
+	const thought = (thinkingSignature: string) => ({ type: "thinking", thinking: "Hm.", thinkingSignature });
+	const hidden = { type: "thinking", thinking: "", thinkingSignature: "payload", redacted: true };
+	const answer = (content: readonly object[]) => ({ role: "assistant", content, stopReason: "error", timestamp: 7 });
+	const entry = (content: readonly object[]) => ({
+		id: 7,
+		conversationId: 1,
+		kind: "pi.assistant",
+		model: [answer(content)],
+	});
+	type Parts = readonly object[];
+	type Live = { generation: { attempt: number; message: { content: Parts } } };
+	const live = (content: Parts) => ({ generation: { attempt: 1, message: answer(content) } });
+	const liveOf = (mapped: unknown) => (mapped as { docs: { "pi.live": Live } }).docs["pi.live"];
+
+	it("are left out of a committed answer, everything else as it was, the stored entry untouched", () => {
+		const signed = entry([thought("one"), words, hidden, call]);
+		const unsignedAnswer = answer([words]);
+		const stored = { ...signed, model: [...signed.model, unsignedAnswer] };
+		const before = structuredClone(stored);
+		const shown = shownEntry(stored as unknown as EntryRecord) as unknown as typeof stored;
+		const unsignedHidden = { type: "thinking", thinking: "", redacted: true };
+		const expected = entry([{ type: "thinking", thinking: "Hm." }, words, unsignedHidden, call]);
+		assert.deepEqual(shown, { ...expected, model: [...expected.model, unsignedAnswer] });
+		assert.equal(shown.model[1], unsignedAnswer);
+		assert.equal(shown.model[0]!.content[1], words);
+		assert.equal(shown.model[0]!.content[3], call);
+		assert.deepEqual(stored, before);
+		const plain = entry([words, call]);
+		assert.equal(shownEntry(plain as unknown as EntryRecord), plain);
+	});
+
+	it("are left out of the streaming answer, unchanged parts the same objects, the stored document untouched", () => {
+		const map = viewMapper();
+		const signed = thought("one");
+		const stored = live([signed, words]);
+		const before = structuredClone(stored);
+		const inbox = { items: [] };
+		const first = liveOf(map(view([], { "pi.live": stored, "pi.inbox": inbox })));
+		assert.deepEqual(first, live([{ type: "thinking", thinking: "Hm." }, words]));
+		assert.deepEqual(stored, before);
+		const grown = liveOf(map(view([], { "pi.live": live([signed, { ...words, text: "Done. More." }]) })));
+		assert.equal(grown.generation.message.content[0], first.generation.message.content[0]);
+		const same = live([signed]);
+		assert.equal(liveOf(map(view([], { "pi.live": same }))), liveOf(map(view([text], { "pi.live": same }))));
+	});
+
+	it("leave the documents as they are when the streaming answer has none", () => {
+		const docs = { "pi.live": live([words, call]), "pi.inbox": { items: [] } };
+		assert.equal((viewMapper()(view([], docs)) as unknown as { docs: object }).docs, docs);
 	});
 });

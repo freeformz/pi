@@ -308,7 +308,9 @@ been permanently removed in the meantime, stop the server and remove the old ind
 
 **`AgentConversation { session, conversation }`** (`pi.sessions.agent-conversation`) on the worker,
 served by the sessions plugin and drawn by the transcript plugin: `view` (Durable's conversation view, images as
-references, mentions' expansions emptied, system messages without their text, which Session Info shows with Configure),
+references, mentions' expansions emptied, system messages without their text, which Session Info shows with Configure,
+thinking without `thinkingSignature`: the transcript doesn't display these provider replay fields, which can exceed the
+wire limit in a single response, so they are omitted from entries and the streaming answer, not from stored records),
 `entries(query)` (earlier pages, at most 100, the same way), `image(ref)` (bytes),
 `submit({ parts, whenBusy, to?, requestId })` (words and mentions; `whenBusy`, how it reaches the agent while it works:
 `steer`, at its next step, or `followUp`, once the run ended; `to`, chat mode's `people` or the default `agent`:
