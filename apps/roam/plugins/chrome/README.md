@@ -56,8 +56,9 @@ also gives the page its theme, language and text size.
     `pi-roam start`) restarts it after base files or device policy changed. "What changed" and "Restart needed" open
     one sheet listing each plugin an Apply would take and why (files changed, dependencies to install, turning on or
     off, new version installed), and the base files or device policy change a restart loads.
-  - Add and update (Add plugin, the update checks, Update all) comes before the groups: Yours (your folders and what
-    was installed from npm or git, its line naming the source) and Earendil, failed first. A switch turns a plugin on or off, offering to switch the plugins it needs or that need it too.
+  - Add and update (Add plugin, the update checks; while updates exist, a list of plugins with their current and
+    available versions, and Update all) comes before the groups: Yours (your folders and what was installed from npm or
+    git, its line naming the source) and Earendil, failed first. A switch turns a plugin on or off, offering to switch the plugins it needs or that need it too.
   - A plugin's view (its ⋯): state, version, origin, why it is refused, its warnings, what it needs, failures per host,
     its folder, Check again, its README, Changelog and topics, and its Source section (Update, Retry, Remove, What's
     new).

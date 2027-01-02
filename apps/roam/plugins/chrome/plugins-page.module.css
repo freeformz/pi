@@ -142,3 +142,12 @@
 	-webkit-user-select: text;
 	user-select: text;
 }
+
+/* Row labels usually truncate. Let names and versions wrap on narrow screens. */
+.update {
+	display: block;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	-webkit-user-select: text;
+	user-select: text;
+}

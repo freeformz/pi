@@ -9750,6 +9750,7 @@ each stands, the offered ones each a checkbox on by default, the trust line "Its
 machine with access to all of this Pi's data", Install; a refusal or a source added already said in the sheet; a page's
 lookup sends no `base`, so a relative folder is refused), **Check for updates** (its last run, "Checking…" while one
 runs) and the switch **Check automatically** (read only, "Set in <file>", while the Pi's `pi.json` sets it), then
+a list of updates (one row per source, with its plugins' titles and current → available version) and
 **Update all (n)** while updates exist (the page's top is Apply's and Restart's). A plugin's
 own view (`plugin-view.tsx`, after its state) and a pluginless source's own sheet show the **Source** section
 (`SourceSection`; `PluginSource { plugin, changelog }` finds a plugin's own): the label and the version running, where

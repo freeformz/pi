@@ -7,13 +7,15 @@
 // version an update replaced and the CHANGELOG's entries above its heading (all of it, saying so, without one); a
 // file's sources say where they are listed, with no Remove (the device policy's: `source-of-policy.test.tsx`); a source with no plugin to show it
 // has a row of its own, its sheet offering Retry after a failure, Back closing it; what is asked differs from what runs
-// says so; Update all shows while updates exist; Check for updates says its last run and runs one; Check automatically
+// says so; Update all shows while updates exist, below a list naming each source's plugins and versions, at a desktop
+// and a phone; Check for updates says its last run and runs one; Check automatically
 // turns, and is read only while pi.json sets it.
 // roam-test: server plugins/chrome/test/plugins-root.ts
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ControlPlugins } from "@earendil-works/pi-roam/v1/control";
+import { DESKTOP, PHONE } from "@earendil-works/pi-roam/v1/testing";
 import type { ComponentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor } from "@testing-library/dom";
 import { back, gone, here, present } from "../../../test/world-page.tsx";
@@ -261,6 +263,52 @@ describe("the Plugins page's plugin sources", () => {
 		await page.loaded();
 		await sourceFailed(source, "git clone of", "git ls-remote");
 	});
+
+	for (const [width, viewport] of [
+		["a desktop", DESKTOP],
+		["a phone", PHONE],
+	] as const)
+		it(`lists above Update all each source's plugins and versions, whole, on ${width}`, async () => {
+			const long = "Votes and polls for every workspace of a very large team, with all of their results";
+			const votesAt = (version: string) => ({ "plugin.json": manifest("votes", { title: long, version }) });
+			const quizzes = await repository(QUIZ);
+			const votes = await repository({ ...votesAt("1.2.0"), "server.ts": "SERVER" });
+			const current = await repository({ "plugin.json": manifest("charts"), "server.ts": "SERVER" });
+			for (const source of [quizzes, votes, current]) await sourceAdded(source);
+			const versions = async (source: string, moves: Readonly<Record<string, string>>) => {
+				const installed = (await commitOf(source)).slice(0, 7);
+				return `${installed} → ${await repositoryMoves(source, moves)}`;
+			};
+			// The rows come in their sources' order.
+			const expected = [
+				{ source: quizzes, lines: ["Quiz", "Stats", await versions(quizzes, quiz("1.3.0"))] },
+				{ source: votes, lines: [long, await versions(votes, votesAt("1.3.0"))] },
+			].sort((a, b) => (a.source < b.source ? -1 : 1));
+			const page = await pluginsApp({ address: LIST, viewport });
+			const check = await present("[data-chrome-plugins-check] button");
+			await page.loaded();
+			const list = "[data-chrome-plugins-updates]";
+			assert.ok(document.querySelector(list) === null, "no updates, no list");
+			await page.user.click(check);
+			const shown = () =>
+				[...document.querySelectorAll<HTMLElement>("[data-chrome-plugins-update]")].map((row) => ({
+					source: row.dataset.chromePluginsUpdate,
+					// A line per name and one for the versions; text that wraps adds none.
+					lines: row.innerText.split("\n").filter((line) => line !== ""),
+				}));
+			await waitFor(() => assert.deepEqual(shown(), expected));
+			await page.loaded();
+			const updates = await present(list);
+			assert.ok(
+				updates.nextElementSibling?.querySelector("[data-chrome-plugins-update-all]") != null,
+				"right above Update all",
+			);
+			for (const each of updates.querySelectorAll("*"))
+				assert.ok(each.scrollWidth <= each.clientWidth, `cut off: ${each.textContent}`);
+			await page.user.click(await present("[data-chrome-plugins-update-all]"));
+			await gone(list);
+			await page.loaded();
+		});
 
 	it("keeps a failed check above the automatic switch and clears it on retry", async () => {
 		const page = await pluginsApp();

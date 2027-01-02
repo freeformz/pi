@@ -19,18 +19,20 @@
 // no plugin to show it (installing, failed, missing, refused, needing another Pi Roam version) has a row of its own at
 // the top of Yours, opening its Source section; Add plugin, Check
 // for updates and the switch "Check automatically" (read only while the Pi's pi.json sets it) are Add and update,
-// above the groups, Update all (while updates exist) below them; what a source change
-// couldn't do stays above the list until dismissed (`SourceNotice`).
+// above the groups; while updates exist, what they are (each source's plugins, installed → available) and Update all
+// below them; what a source change couldn't do stays above the list until dismissed (`SourceNotice`).
 
 import { Button, Heading, InlineCode, Stack, Text } from "@earendil-works/elanor-react";
 import {
 	type ApplyRecord,
+	type Artifact,
 	type Context,
 	NO_TIME,
 	type PageError,
 	type PluginMarks,
 	type PluginName,
 	type PluginOrigin,
+	shownVersion,
 } from "@earendil-works/pi-roam/v1";
 import type {
 	ApplyChange,
@@ -66,7 +68,7 @@ import {
 	ValueRow,
 	WarningIcon,
 } from "@earendil-works/pi-roam/v1/web";
-import { pluginIcon, useDialog, usePluginWords } from "@earendil-works/pi-roam/v1/web/kit";
+import { pluginIcon, useDialog, usePluginInfo, usePluginWords } from "@earendil-works/pi-roam/v1/web/kit";
 import { type ReactNode, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useState } from "react";
 import { AddPluginRow } from "./add-plugin.tsx";
 import { type ChromeWords, messages } from "./messages.ts";
@@ -232,7 +234,9 @@ function Plugins({ held }: { readonly held: Held<typeof ControlPlugins, typeof P
 	const restartNeeded = marks.base.length > 0 || marks.restart.length > 0 || change.kind === "changed";
 	const said = statusText(status, marks, t);
 	const pluginless = sources.rows.filter((source) => source.plugins.length === 0);
-	const updatable = sources.rows.filter((source) => source.update?.result.kind === "available").length;
+	const updatable = sources.rows.flatMap((row) =>
+		row.update?.result.kind === "available" ? [{ row, to: row.update.result.to }] : [],
+	);
 	// A plugin's title by its declared name (a proposal's names), its name where no loaded row has it.
 	const byName = new Map<string, string>();
 	for (const { row, title } of listed) if (row.manifest !== null) byName.set(row.manifest.name, title);
@@ -302,7 +306,12 @@ function Plugins({ held }: { readonly held: Held<typeof ControlPlugins, typeof P
 			)}
 			<RowHeading>{t("addAndUpdate")}</RowHeading>
 			<SourcesRows plugins={held.plain} updates={updates} />
-			{updatable === 0 ? null : <UpdateAll count={updatable} plugins={held.plain} />}
+			{updatable.length === 0 ? null : (
+				<>
+					<UpdateList titles={byName} updates={updatable} />
+					<UpdateAll count={updatable.length} plugins={held.plain} />
+				</>
+			)}
 			{GROUPS.map((origin) => {
 				const group = listed.filter(({ row }) => groupOf(row.origin) === origin);
 				// A source with no plugin to show it is the owner's: from npm, git or a folder.
@@ -388,6 +397,51 @@ function sourcesByPlugin(rows: readonly SourceRow[]): ReadonlyMap<PluginName, So
 
 /** The owner's plugins as the source parts call them. */
 type Sources = PlainAccess<typeof ControlPlugins>;
+
+/**
+ * What Update all takes: a row per source with an update, naming its plugins by title (a declared name where there is
+ * none; the source's label where it shows no plugin) over the running version and the one the check found.
+ */
+function UpdateList({
+	updates,
+	titles,
+}: {
+	readonly updates: readonly { readonly row: SourceRow; readonly to: Artifact }[];
+	/** The loaded rows' titles by declared name: only the others are held. */
+	readonly titles: ReadonlyMap<string, string>;
+}) {
+	const { t } = useMessages(messages);
+	const info = usePluginInfo(updates.flatMap(({ row }) => row.plugins).filter((name) => !titles.has(name)));
+	return (
+		<>
+			<RowHeading>{t("updatesShort", updates.length)}</RowHeading>
+			<RowList data={{ "data-chrome-plugins-updates": "" }}>
+				{updates.map(({ row, to }) => (
+					<ValueRow
+						data={{ "data-chrome-plugins-update": row.source }}
+						description={
+							<span className={styles.update}>
+								{row.running === null ? "" : shownVersion(row.running)} → {shownVersion(to)}
+							</span>
+						}
+						key={row.source}
+						label={
+							row.plugins.length === 0 ? (
+								<span className={styles.update}>{row.label}</span>
+							) : (
+								row.plugins.map((name) => (
+									<span className={styles.update} key={name}>
+										{titles.get(name) ?? info?.get(name)?.title ?? name}
+									</span>
+								))
+							)
+						}
+					/>
+				))}
+			</RowList>
+		</>
+	);
+}
 
 /** Update all: every source with an update, in one change; what it couldn't do goes to the page's notice. */
 function UpdateAll({ count, plugins }: { readonly count: number; readonly plugins: Sources }) {
