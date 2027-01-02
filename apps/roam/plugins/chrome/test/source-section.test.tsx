@@ -8,7 +8,8 @@
 // file's sources say where they are listed, with no Remove (the device policy's: `source-of-policy.test.tsx`); a source with no plugin to show it
 // has a row of its own, its sheet offering Retry after a failure, Back closing it; what is asked differs from what runs
 // says so; Update all shows while updates exist, below a list naming each source's plugins and versions, at a desktop
-// and a phone; Check for updates says its last run and runs one; Check automatically
+// and a phone, a github.com source's versions linking to its diff, a plain click opening the offered commit's release
+// where GitHub (a mock in the server) has a published one, but not in the macOS and Windows apps; Check for updates says its last run and runs one; Check automatically
 // turns, and is read only while pi.json sets it.
 // roam-test: server plugins/chrome/test/plugins-root.ts
 
@@ -26,7 +27,10 @@ import {
 	commitOf,
 	folderOfFiles,
 	folderTakenAway,
+	githubAsked,
+	githubSays,
 	linksStuck,
+	releaseRefused,
 	repository,
 	repositoryGone,
 	repositoryMoves,
@@ -309,6 +313,157 @@ describe("the Plugins page's plugin sources", () => {
 			await gone(list);
 			await page.loaded();
 		});
+
+	it("links a github.com update to its diff, and on a plain click to the offered commit's release if published", async () => {
+		// GitHub's API is the mock from the start.
+		await githubSays({});
+		const quizzes = await repository(QUIZ, "github.com");
+		const votes = await repository({ "plugin.json": manifest("votes"), "server.ts": "SERVER" });
+		for (const source of [quizzes, votes]) await sourceAdded(source);
+		const from = await commitOf(quizzes);
+		await repositoryMoves(quizzes, quiz("1.3.0"));
+		await repositoryMoves(votes, { "plugin.json": manifest("votes", { version: "1.3.0" }) });
+		const to = await commitOf(quizzes);
+		const repositoryUrl = `https://${quizzes.slice("git:".length)}`;
+		const diff = `${repositoryUrl}/compare/${from}...${to}`;
+		const page = await pluginsApp({ address: LIST, viewport: PHONE });
+		const check = await present("[data-chrome-plugins-check] button");
+		await page.loaded();
+		await page.user.click(check);
+		const link = (await present(`[data-chrome-plugins-update="${quizzes}"] a`)) as HTMLAnchorElement;
+		await present(`[data-chrome-plugins-update="${votes}"]`);
+		assert.ok(document.querySelector(`[data-chrome-plugins-update="${votes}"] a`) === null, "no GitHub, no link");
+		assert.deepEqual([link.href, link.target, link.rel], [diff, "_blank", "noopener noreferrer"]);
+		const named = link.getAttribute("aria-labelledby")!.split(" ");
+		assert.deepEqual(
+			named.map((id) => document.getElementById(id)?.innerText),
+			["Quiz\nStats", `${from.slice(0, 7)} → ${to.slice(0, 7)}`],
+		);
+		assert.ok(link.getBoundingClientRect().height >= 24, "a touch target");
+
+		// The tabs the page opens, in place of the browser's.
+		const tabs: { closed: boolean; opener: unknown; url?: string }[] = [];
+		let refused = false;
+		window.open = () => {
+			if (refused) return null;
+			const tab = {
+				closed: false,
+				opener: window as unknown,
+				location: {
+					replace: (url: string) => {
+						tab.url = url;
+					},
+				},
+				url: undefined as string | undefined,
+			};
+			tabs.push(tab);
+			return tab as unknown as Window;
+		};
+		await githubSays({
+			"tags?per_page=100": [
+				{ name: "old", commit: { sha: from } },
+				{ name: "quiz/v1.3.0", commit: { sha: to } },
+			],
+			"releases/tags/quiz%2Fv1.3.0": { draft: false },
+		});
+		await page.loaded();
+		await page.user.click(link);
+		await waitFor(() => assert.equal(tabs.length, 1));
+		await waitFor(() => assert.ok(tabs[0]!.url !== undefined));
+		assert.equal(tabs[0]!.url, `${repositoryUrl}/releases/tag/quiz%2Fv1.3.0`);
+		// Never printed: a window in a failing comparison takes the machine's memory.
+		assert.ok(tabs[0]!.opener === null, "the tab has no hold on the page");
+		assert.deepEqual(
+			await githubAsked(),
+			["tags?per_page=100", "releases/tags/quiz%2Fv1.3.0"].map((path) => ({
+				path,
+				credentials: "omit",
+				redirect: "error",
+			})),
+		);
+
+		await githubSays({
+			"tags?per_page=100": [{ name: "v1.3.0", commit: { sha: to } }],
+			"releases/tags/v1.3.0": { draft: true },
+		});
+		await page.user.click(link);
+		await waitFor(() => assert.ok(tabs[1]?.url !== undefined));
+		assert.equal(tabs[1]!.url, diff, "a draft is no release");
+
+		// A commit nothing is tagged at: no release is asked for.
+		await githubSays({
+			"tags?per_page=100": [{ name: "v1.2.0", commit: { sha: from } }],
+			"releases/tags/v1.2.0": { draft: false },
+		});
+		await page.user.click(link);
+		await waitFor(() => assert.ok(tabs[2]?.url !== undefined));
+		assert.equal(tabs[2]!.url, diff);
+		assert.deepEqual(
+			(await githubAsked()).map(({ path }) => path),
+			["tags?per_page=100"],
+		);
+
+		// A tab the person closed while it waits is left alone.
+		await page.loaded();
+		page.frames.gate(to);
+		await page.user.click(link);
+		await waitFor(() => assert.equal(tabs.length, 4));
+		tabs[3]!.closed = true;
+		page.frames.release();
+		await page.loaded();
+		assert.equal(tabs[3]!.url, undefined);
+
+		// The server out of reach: the call, naming the offered commit, never arrives.
+		await page.loaded();
+		page.frames.gate(to);
+		await page.user.click(link);
+		await waitFor(() => assert.equal(tabs[4]?.url, diff), { timeout: 30_000 });
+		page.frames.release();
+
+		// A modified click and a host opening no tab are the link's own.
+		const followed: boolean[] = [];
+		const follow = (event: MouseEvent) => {
+			followed.push(!event.defaultPrevented);
+			event.preventDefault();
+		};
+		window.addEventListener("click", follow);
+		link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
+		refused = true;
+		link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+		window.removeEventListener("click", follow);
+		assert.deepEqual([followed, tabs.length], [[true, true], 5]);
+		assert.equal(await releaseRefused(), "forbidden");
+		await page.loaded();
+	});
+
+	it("leaves a github.com update's link alone in the macOS and Windows apps", async () => {
+		await githubSays({});
+		const source = await repository(QUIZ, "github.com");
+		await sourceAdded(source);
+		await repositoryMoves(source, quiz("1.3.0"));
+		const page = await pluginsApp({ native: true });
+		const check = await present("[data-chrome-plugins-check] button");
+		await page.loaded();
+		await page.user.click(check);
+		const link = await present(`[data-chrome-plugins-update="${source}"] a`);
+		await page.loaded();
+		// Windows' answer: a blank tab already closed.
+		let opened = 0;
+		window.open = () => {
+			opened++;
+			return { closed: true } as Window;
+		};
+		let followed = false;
+		const follow = (event: MouseEvent) => {
+			followed = !event.defaultPrevented;
+			event.preventDefault();
+		};
+		window.addEventListener("click", follow);
+		link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+		window.removeEventListener("click", follow);
+		assert.deepEqual([followed, opened], [true, 0]);
+		await page.loaded();
+	});
 
 	it("keeps a failed check above the automatic switch and clears it on retry", async () => {
 		const page = await pluginsApp();

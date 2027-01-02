@@ -11,8 +11,10 @@ import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { Language } from "./language-preference.ts";
 import { Theme } from "./preferences.ts";
 import { THEME_HEAD_SCRIPT } from "./theme-head.ts";
+import { serveUpdateRelease } from "./update-release.ts";
 
 export default defineFacet((host, self) => {
+	serveUpdateRelease(host);
 	self.contribute(Preferences, [Theme, Language]);
 	self.contribute(PageHeadScripts, { source: THEME_HEAD_SCRIPT, when: "always" });
 	host.serve(LocaleChoice, (_params, principal, self) => {

@@ -9,14 +9,15 @@ import { syncBuiltinESMExports } from "node:module";
 import type { AddressInfo } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { mock } from "node:test";
-import { BACKGROUND_CONTEXT as context, type PluginPath } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type PluginPath, type PluginSourceKey } from "@earendil-works/pi-roam/v1";
 import { ControlPlugins } from "@earendil-works/pi-roam/v1/control";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { caseServer, owner } from "@earendil-works/pi-roam/v1/testing";
+import { caseServer, owner, person } from "@earendil-works/pi-roam/v1/testing";
 import { pageBuilt } from "../../../test/component-world.node.ts";
 import { publishedFrame, reportPageError } from "../../../test/page-errors-report.ts";
 import { refusePageSteps } from "../../../test/page-step-refused.ts";
 import { gitRepository, listing, plugin, staged, write } from "../../../test/plugin-sources/sources-server.ts";
+import { UpdateRelease } from "../own.ts";
 import { pluginsRoot, undoneAtClose } from "./plugins-root.ts";
 import { SERVER } from "./plugins-root-files.ts";
 
@@ -165,14 +166,15 @@ const written = (files: Readonly<Record<string, string>>) =>
 	Object.fromEntries(Object.entries(files).map(([path, text]) => [path, text.replace("SERVER", SERVER)]));
 
 /** A git repository holding `files`: the source a person adds it as. Named anew each time: git's settings outlive a case. */
-export async function repository(files: Readonly<Record<string, string>>): Promise<string> {
+export async function repository(files: Readonly<Record<string, string>>, host?: string): Promise<string> {
 	const name = `quiz-${randomUUID().slice(0, 8)}`;
 	let n = 0;
-	const made = await gitRepository(name, written(files), async () => {
+	const temp = async () => {
 		const dir = join(caseServer().dataDir, "..", `git-${name}-${n++}`);
 		await mkdir(dir);
 		return dir;
-	});
+	};
+	const made = await gitRepository(name, written(files), temp, host);
 	repositories.set(made.source, made);
 	return made.source;
 }
@@ -182,6 +184,51 @@ export async function repositoryMoves(source: string, files: Readonly<Record<str
 	const made = repositories.get(source)!;
 	await made.commit(written(files));
 	return made.head().slice(0, 7);
+}
+
+/** A request the server made of GitHub's API: its path below the repository, and how it was asked. */
+type Asked = { readonly path: string; readonly credentials: unknown; readonly redirect: unknown };
+
+let asked: Asked[] = [];
+let github: { readonly mock: { restore(): void } } | undefined;
+
+/** Has GitHub's API answer `answers` by path below a repository (any other request of it: 404), never the network. */
+export async function githubSays(answers: Readonly<Record<string, unknown>>): Promise<void> {
+	github?.mock.restore();
+	asked = [];
+	const real = globalThis.fetch;
+	undoneAtClose(async () => github?.mock.restore());
+	github = mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+		const url = String(input);
+		if (!url.startsWith("https://api.github.com/")) return real(input, init);
+		const path = url.replace(/^https:\/\/api\.github\.com\/repos\/acme\/[^/]+\//, "");
+		asked.push({ path, credentials: init?.credentials, redirect: init?.redirect });
+		return path in answers ? Response.json(answers[path]) : new Response("", { status: 404 });
+	});
+}
+
+/** What the server asked GitHub since `githubSays`. */
+export async function githubAsked(): Promise<readonly Asked[]> {
+	return asked;
+}
+
+/** How a person who is no owner is refused `UpdateRelease`. */
+export async function releaseRefused(): Promise<string> {
+	const server = caseServer();
+	const principal = await person(server, { name: "Nan" }, context);
+	const asking = server.host.root(
+		async (ctx) =>
+			(await ctx.get(UpdateRelease, {})).tag(
+				{ source: "git:github.com/acme/none" as PluginSourceKey, commit: "" },
+				ctx,
+			),
+		context,
+		{ principal },
+	);
+	return asking.then(
+		() => "answered",
+		(error: { code?: string }) => error.code ?? String(error),
+	);
 }
 
 /** Git repository `source`'s commit now, whole. */

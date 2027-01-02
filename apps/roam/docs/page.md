@@ -1027,9 +1027,10 @@ const sheet = useSheet();
   (`rel="noreferrer noopener"` to send no referrer), not a button calling `window.open`: a link can be copied and
   opened as the person likes, and opens in the browser in every host (`plugins/auth/attempt-steps.tsx`,
   `StepLink`). The Mac app opens no `window.open` for a new window: SwiftUI's `WebPage` gives it no hook for one, so
-  WebKit drops the call and the page gets `null`. The one `window.open` is the sign-in form's press
-  (`plugins/auth/provider-tab.ts`): a blank tab opened in the click, pointed at the provider's address when it comes,
-  its link row staying for a host that gives `null`.
+  WebKit drops the call and the page gets `null`. Two presses open a blank tab in the click to point it at an address
+  that comes later: the sign-in form's (`plugins/auth/provider-tab.ts`), its link row staying for a host that gives
+  `null`; and a github.com update's link on the Plugins page (`UpdateLink`, `plugins/chrome/plugins-page.tsx`), a plain
+  link where the host gives `null` and in the macOS and Windows apps (`HostNeedsSeparateBar`).
 - Steps: opening or focusing a tab, switching view or app, the first sheet, a link or `open` to a target (its arrival
   address replaced in place by the full one: one step, Back one step). Replaced: closing a tab or pane,
   `links.replace`, a press inside a pane focusing it (`PaneLayout`'s `onFocus` with `by: "press"`: the host replaces). A

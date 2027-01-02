@@ -10,7 +10,7 @@ import {
 	componentPage,
 } from "@earendil-works/pi-roam/v1/testing/component";
 import { appView, PageView, PluginTexts, ShapesIcon, usePageView } from "@earendil-works/pi-roam/v1/web";
-import { PluginsApp } from "../contract.web.ts";
+import { HostNeedsSeparateBar, PluginsApp } from "../contract.web.ts";
 import { messages } from "../messages.ts";
 import { PluginsAppView } from "../plugins-page.tsx";
 import { type PluginId, pluginsPath, pluginsRoute } from "../plugins-route.ts";
@@ -36,13 +36,24 @@ function Page() {
 	return <PageView current page={usePageView()} />;
 }
 
-/** The app at `address` (the list), read by the Pi's owner unless said. */
+/** The host's registry the page reads, served as the chrome serves it; `native`: as the host bridge says in the apps. */
+const hostFacet = (native: boolean) => ({
+	name: "host",
+	facet: defineFacet((host, self) => {
+		host.serve(HostNeedsSeparateBar, { compose: (table) => table.some((entry) => entry.value) });
+		if (native) self.contribute(HostNeedsSeparateBar, true);
+	}),
+});
+
+/** The app at `address` (the list), read by the Pi's owner unless said; `native`: as in the macOS and Windows apps. */
 export async function pluginsApp({
 	address = LIST,
 	as = "owner",
+	native = false,
 	...options
 }: Pick<ComponentPageOptions, "viewport" | "as" | "language" | "expectErrors"> & {
 	readonly address?: string;
+	readonly native?: boolean;
 } = {}): Promise<ComponentPage> {
 	const page = await componentPage({
 		as,
@@ -50,6 +61,7 @@ export async function pluginsApp({
 		// German texts of the page's own words and of the built-ins, for a reader asking for German.
 		builtIns: ["things", "translations"],
 		facets: [
+			hostFacet(native),
 			{
 				name: "plugins-app",
 				facet: defineFacet((_host, self) =>

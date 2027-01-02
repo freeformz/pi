@@ -9751,7 +9751,11 @@ machine with access to all of this Pi's data", Install; a refusal or a source ad
 lookup sends no `base`, so a relative folder is refused), **Check for updates** (its last run, "Checking…" while one
 runs) and the switch **Check automatically** (read only, "Set in <file>", while the Pi's `pi.json` sets it), then
 a list of updates (one row per source, with its plugins' titles and current → available version) and
-**Update all (n)** while updates exist (the page's top is Apply's and Restart's). A plugin's
+**Update all (n)** while updates exist (the page's top is Apply's and Restart's). An `https://github.com` source's
+versions link to the two commits' diff; a plain click opens instead the published release tagged at the offered commit,
+where the server finds one in GitHub's public API (the first 100 tags it lists; asked only then, without credentials;
+none or no answer: the diff), but in the macOS and Windows apps, which follow the link.
+A plugin's
 own view (`plugin-view.tsx`, after its state) and a pluginless source's own sheet show the **Source** section
 (`SourceSection`; `PluginSource { plugin, changelog }` finds a plugin's own): the label and the version running, where
 it is listed ("Added here", "Listed in <file>", "Required by device policy", "also added here" when it shadows the app's

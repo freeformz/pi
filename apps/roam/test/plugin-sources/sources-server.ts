@@ -113,14 +113,15 @@ export function staged(result: StageResult): Staged {
 }
 
 /**
- * A git repository holding `files` on branch `main`, served as `https://git.test/acme/<name>`: git's `insteadOf`
- * (through `GIT_CONFIG_*` in this process's environment, which the server's commands inherit) maps it to a local bare
- * repository. `commit` adds a commit on `main`; `head` is its commit now; `unreachable` takes the remote away.
+ * A git repository holding `files` on branch `main`, served as `https://<host>/acme/<name>` (`git.test` unless said):
+ * git's `insteadOf` (through `GIT_CONFIG_*` in this process's environment, which the server's commands inherit) maps it
+ * to a local bare repository. `commit` adds a commit on `main`; `head` is its commit now; `unreachable` takes the remote away.
  */
 export async function gitRepository(
 	name: string,
 	files: Readonly<Record<string, string>>,
 	temp: () => Promise<string>,
+	host = "git.test",
 ): Promise<{
 	readonly source: string;
 	commit(more: Readonly<Record<string, string>>): Promise<void>;
@@ -145,13 +146,13 @@ export async function gitRepository(
 	execFileSync("git", ["clone", "--quiet", "--bare", work, join(served, name)], { timeout: GIT_MS });
 	const index = Number(process.env.GIT_CONFIG_COUNT ?? "0");
 	process.env[`GIT_CONFIG_KEY_${index}`] = `url.file://${join(served, name)}.insteadOf`;
-	process.env[`GIT_CONFIG_VALUE_${index}`] = `https://git.test/acme/${name}`;
+	process.env[`GIT_CONFIG_VALUE_${index}`] = `https://${host}/acme/${name}`;
 	process.env.GIT_CONFIG_COUNT = String(index + 1);
 	const servedAt = (url: string) => {
 		process.env[`GIT_CONFIG_KEY_${index}`] = `url.${url}.insteadOf`;
 	};
 	return {
-		source: `git:git.test/acme/${name}`,
+		source: `git:${host}/acme/${name}`,
 		commit: async (more) => {
 			await write(work, more);
 			git("add", "--all");

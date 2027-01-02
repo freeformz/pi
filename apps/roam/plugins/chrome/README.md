@@ -59,6 +59,10 @@ also gives the page its theme, language and text size.
   - Add and update (Add plugin, the update checks; while updates exist, a list of plugins with their current and
     available versions, and Update all) comes before the groups: Yours (your folders and what was installed from npm or
     git, its line naming the source) and Earendil, failed first. A switch turns a plugin on or off, offering to switch the plugins it needs or that need it too.
+  - For an `https://github.com` source, the versions in that list link to the two commits' diff. A plain click opens
+    the release instead where a published one is tagged at the offered commit (among the first 100 tags GitHub lists):
+    the server asks GitHub's public API then, without credentials, and the diff shows if there is none or it doesn't
+    answer. The macOS and Windows apps follow the diff link as it is.
   - A plugin's view (its ⋯): state, version, origin, why it is refused, its warnings, what it needs, failures per host,
     its folder, Check again, its README, Changelog and topics, and its Source section (Update, Retry, Remove, What's
     new).

@@ -20,9 +20,10 @@
 // the top of Yours, opening its Source section; Add plugin, Check
 // for updates and the switch "Check automatically" (read only while the Pi's pi.json sets it) are Add and update,
 // above the groups; while updates exist, what they are (each source's plugins, installed → available) and Update all
-// below them; what a source change couldn't do stays above the list until dismissed (`SourceNotice`).
+// below them; what a source change couldn't do stays above the list until dismissed (`SourceNotice`). A github.com
+// source's versions link to its diff, or on a plain click to the offered commit's release where it has one.
 
-import { Button, Heading, InlineCode, Stack, Text } from "@earendil-works/elanor-react";
+import { Button, Heading, InlineCode, Link, Stack, Text } from "@earendil-works/elanor-react";
 import {
 	type ApplyRecord,
 	type Artifact,
@@ -33,6 +34,7 @@ import {
 	type PluginName,
 	type PluginOrigin,
 	shownVersion,
+	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
 import type {
 	ApplyChange,
@@ -59,19 +61,32 @@ import {
 	SheetFrame,
 	SwitchRow,
 	useAction,
+	useHeld,
 	useLinkHref,
 	useLinks,
 	useMe,
 	useMessages,
 	usePageSlot,
+	useRegistry,
 	useSheet,
 	ValueRow,
 	WarningIcon,
 } from "@earendil-works/pi-roam/v1/web";
 import { pluginIcon, useDialog, usePluginInfo, usePluginWords } from "@earendil-works/pi-roam/v1/web/kit";
-import { type ReactNode, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useState } from "react";
+import {
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useEffectEvent,
+	useId,
+	useLayoutEffect,
+	useMemo,
+	useState,
+} from "react";
 import { AddPluginRow } from "./add-plugin.tsx";
+import { HostNeedsSeparateBar } from "./contract.web.ts";
 import { type ChromeWords, messages } from "./messages.ts";
+import { type GitHubUpdate, githubUpdate, UpdateRelease } from "./own.ts";
 import { type Listed, lineOf, SwitchedRow } from "./plugin-switch.tsx";
 import { Lines, PluginShown, rowWords } from "./plugin-view.tsx";
 import { chipShort, PLUGINS_PAGE, useOwnerPlugins, usePluginsChip } from "./plugins-chip.tsx";
@@ -398,6 +413,9 @@ function sourcesByPlugin(rows: readonly SourceRow[]): ReadonlyMap<PluginName, So
 /** The owner's plugins as the source parts call them. */
 type Sources = PlainAccess<typeof ControlPlugins>;
 
+/** `UpdateRelease` has no state to read. */
+const NOTHING = [] as const;
+
 /**
  * What Update all takes: a row per source with an update, naming its plugins by title (a declared name where there is
  * none; the source's label where it shows no plugin) over the running version and the one the check found.
@@ -412,34 +430,116 @@ function UpdateList({
 }) {
 	const { t } = useMessages(messages);
 	const info = usePluginInfo(updates.flatMap(({ row }) => row.plugins).filter((name) => !titles.has(name)));
+	// The macOS and Windows apps (they alone keep a separate bar) open a link themselves: their `window.open` gives no
+	// tab, or may give a blank one that closes at once. Nothing is held there, so the link is followed as it is.
+	const native = useRegistry(HostNeedsSeparateBar) === true;
+	const releases = useHeld(UpdateRelease, native ? undefined : {}, NOTHING);
+	const id = useId();
 	return (
 		<>
 			<RowHeading>{t("updatesShort", updates.length)}</RowHeading>
 			<RowList data={{ "data-chrome-plugins-updates": "" }}>
-				{updates.map(({ row, to }) => (
-					<ValueRow
-						data={{ "data-chrome-plugins-update": row.source }}
-						description={
-							<span className={styles.update}>
-								{row.running === null ? "" : shownVersion(row.running)} → {shownVersion(to)}
-							</span>
-						}
-						key={row.source}
-						label={
-							row.plugins.length === 0 ? (
-								<span className={styles.update}>{row.label}</span>
-							) : (
-								row.plugins.map((name) => (
-									<span className={styles.update} key={name}>
-										{titles.get(name) ?? info?.get(name)?.title ?? name}
-									</span>
-								))
-							)
-						}
-					/>
-				))}
+				{updates.map(({ row, to }) => {
+					const names = `${id}${row.source}`;
+					const versions = `${row.running === null ? "" : shownVersion(row.running)} → ${shownVersion(to)}`;
+					const github = githubUpdate(row.running, to);
+					return (
+						<ValueRow
+							data={{ "data-chrome-plugins-update": row.source }}
+							description={
+								<span className={styles.update}>
+									{github === undefined ? (
+										versions
+									) : (
+										<UpdateLink
+											names={names}
+											releases={releases.kind === "ready" ? releases.held : undefined}
+											source={row.source}
+											update={github}
+										>
+											{versions}
+										</UpdateLink>
+									)}
+								</span>
+							}
+							key={row.source}
+							label={
+								<span id={names}>
+									{row.plugins.length === 0 ? (
+										<span className={styles.update}>{row.label}</span>
+									) : (
+										row.plugins.map((name) => (
+											<span className={styles.update} key={name}>
+												{titles.get(name) ?? info?.get(name)?.title ?? name}
+											</span>
+										))
+									)}
+								</span>
+							}
+						/>
+					);
+				})}
 			</RowList>
 		</>
+	);
+}
+
+/** How long a click's tab waits for the release before it shows the diff: past the server's own limit on GitHub. */
+const RELEASE_WAIT_MS = 6000;
+
+/**
+ * A GitHub update's versions, a link to the two commits' diff, named by the row's plugins and the versions. A plain
+ * click opens the offered commit's release instead where GitHub has one: its tab opens in the click itself (a popup
+ * blocker allows only that); a host that opens none follows the link.
+ */
+function UpdateLink({
+	names,
+	source,
+	update: { repository, from, to },
+	releases,
+	children,
+}: {
+	/** The id of the row's plugin names. */
+	readonly names: string;
+	readonly source: SourceRow["source"];
+	readonly update: GitHubUpdate;
+	readonly releases: Held<typeof UpdateRelease, typeof NOTHING> | undefined;
+	readonly children: string;
+}) {
+	const action = useAction(releases);
+	const id = useId();
+	const diff = `https://github.com/${repository}/compare/${from}...${to}`;
+	return (
+		<Link
+			aria-labelledby={`${names} ${id}`}
+			className={styles.updateLink}
+			href={diff}
+			id={id}
+			onClick={(event) => {
+				// A modified click is the browser's: the diff, where it says.
+				if (releases === undefined || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+				const tab = window.open("about:blank", "_blank");
+				if (tab === null) return;
+				event.preventDefault();
+				tab.opener = null;
+				// A server out of reach must not leave the tab blank: past the limit the call is given up.
+				const limit = AbortSignal.timeout(RELEASE_WAIT_MS);
+				void action
+					.overlap((ctx) => releases.plain.tag({ source, commit: to }, withAbortSignal(limit, ctx)))
+					.then((result) => {
+						if (tab.closed) return;
+						tab.location.replace(
+							result.kind === "done" && result.value !== null
+								? `https://github.com/${repository}/releases/tag/${encodeURIComponent(result.value)}`
+								: diff,
+						);
+					});
+			}}
+			rel="noopener noreferrer"
+			target="_blank"
+		>
+			{children}
+		</Link>
 	);
 }
 
